@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Allow: /how-it-works
+Allow: /privacy
+Disallow: /dashboard
+Disallow: /bills
+Disallow: /bill/s/
+
+Sitemap: https://ezsplitbill.vercel.app/sitemap.xml
