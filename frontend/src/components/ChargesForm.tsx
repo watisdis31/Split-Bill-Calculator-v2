@@ -16,7 +16,7 @@ function zeroPlaceholder(decimalPlaces: number): string {
   return decimalPlaces === 0 ? "0" : `0.${"0".repeat(decimalPlaces)}`;
 }
 
-function ChoiceRow<T extends string>({
+export function ChoiceRow<T extends string>({
   label,
   name,
   value,

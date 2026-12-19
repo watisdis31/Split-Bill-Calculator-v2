@@ -130,10 +130,22 @@ export function BillViewPage() {
 
       <section className="card">
         <h2>Bill summary</h2>
-        <BillSummary items={bill.items} charges={bill.charges} currency={bill.currency} />
+        <BillSummary
+          items={bill.items}
+          charges={bill.charges}
+          currency={bill.currency}
+          additionalFees={bill.additionalFees}
+          peopleCount={bill.peopleCount}
+        />
       </section>
 
-      <PersonalCalculator items={bill.items} charges={bill.charges} currency={bill.currency} />
+      <PersonalCalculator
+        items={bill.items}
+        charges={bill.charges}
+        currency={bill.currency}
+        additionalFees={bill.additionalFees}
+        peopleCount={bill.peopleCount}
+      />
 
       {bill.isOwner ? (
         <section className="card">

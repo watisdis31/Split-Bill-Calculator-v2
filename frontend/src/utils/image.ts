@@ -128,7 +128,7 @@ function enhanceReceipt(imageData: ImageData, width: number, height: number): vo
   }
 }
 
-export function fileToScanDataUrl(file: File): Promise<string> {
+export function fileToScanDataUrl(file: File, quality = 0.95): Promise<string> {
   if (!file || file.size === 0) {
     return Promise.reject(new Error("A bill image is required."));
   }
@@ -160,7 +160,7 @@ export function fileToScanDataUrl(file: File): Promise<string> {
         const imageData = context.getImageData(0, 0, width, height);
         enhanceReceipt(imageData, width, height);
         context.putImageData(imageData, 0, 0);
-        resolve(canvas.toDataURL("image/jpeg", 0.95));
+        resolve(canvas.toDataURL("image/jpeg", quality));
       } catch {
         reject(new Error("Could not process this image."));
       } finally {

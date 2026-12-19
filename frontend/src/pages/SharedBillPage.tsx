@@ -122,7 +122,13 @@ export function SharedBillPage() {
 
       <section className="card">
         <h2>Bill summary</h2>
-        <BillSummary items={bill.items} charges={bill.charges} currency={bill.currency} />
+        <BillSummary
+          items={bill.items}
+          charges={bill.charges}
+          currency={bill.currency}
+          additionalFees={bill.additionalFees}
+          peopleCount={bill.peopleCount}
+        />
       </section>
 
       <section className="card">
@@ -133,7 +139,13 @@ export function SharedBillPage() {
         />
       </section>
 
-      <PersonalCalculator items={bill.items} charges={bill.charges} currency={bill.currency} />
+      <PersonalCalculator
+        items={bill.items}
+        charges={bill.charges}
+        currency={bill.currency}
+        additionalFees={bill.additionalFees}
+        peopleCount={bill.peopleCount}
+      />
     </Layout>
   );
 }
