@@ -34,11 +34,21 @@ export interface BillCharges {
   taxIncluded: boolean;
 }
 
+export type BillType = "normal" | "delivery";
+
+export interface AdditionalFee {
+  id: string;
+  name: string;
+  /** minor units, like every other money value */
+  amount: number;
+}
+
 export interface BillTotals {
   subtotal: number;
   discountAmount: number;
   service: number;
   tax: number;
+  additionalFeesTotal?: number;
   total: number;
 }
 
@@ -46,6 +56,10 @@ export interface Bill {
   id: number;
   title: string;
   restaurantName: string | null;
+  billType: BillType;
+  additionalFees: AdditionalFee[];
+  /** people sharing the additional fees flat; null for normal bills */
+  peopleCount: number | null;
   ownerId?: number;
   isOwner: boolean;
   currency: Currency;
@@ -61,6 +75,7 @@ export interface BillListItem {
   id: number;
   title: string;
   restaurantName: string | null;
+  billType?: BillType;
   ownerId?: number;
   ownerUsername?: string | null;
   isOwner: boolean;
@@ -95,6 +110,10 @@ export interface ScannedBill {
   grandTotal: number | null;
   taxIncluded: boolean;
   totalsMatch: boolean | null;
+  additionalCharges?: Array<{ name: string; amount: number }>;
+  detectedBillType?: BillType | null;
+  platform?: string | null;
+  warnings?: string[];
 }
 
 export interface ApiSuccess<T> {

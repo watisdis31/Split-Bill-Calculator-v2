@@ -1,10 +1,12 @@
 import { ApiError } from "../types";
 import type {
+  AdditionalFee,
   ApiSuccess,
   Bill,
   BillCharges,
   BillItem,
   BillListItem,
+  BillType,
   Currency,
   ScannedBill,
   SharedBillAccess,
@@ -96,7 +98,7 @@ export const api = {
     return request<Record<string, never>>("/api/auth/logout", { method: "POST" });
   },
   me() {
-    return request<{ user: User }>("/api/auth/me");
+    return request<{ user: User | null }>("/api/auth/me");
   },
   currencies() {
     return request<{ currencies: Currency[] }>("/api/currencies");
@@ -110,6 +112,7 @@ export const api = {
     month,
     year,
     sort = "desc",
+    billType = "",
   }: {
     page?: number;
     limit?: number;
@@ -119,6 +122,7 @@ export const api = {
     month?: number | "";
     year?: number | "";
     sort?: "asc" | "desc";
+    billType?: BillType | "";
   } = {}) {
     const params = new URLSearchParams({
       page: String(page),
@@ -132,6 +136,7 @@ export const api = {
     if (trimmedRestaurant) params.set("restaurant", trimmedRestaurant);
     if (month) params.set("month", String(month));
     if (year) params.set("year", String(year));
+    if (billType) params.set("billType", billType);
     return request<{
       bills: BillListItem[];
       page: number;
@@ -156,6 +161,10 @@ export const api = {
     discount: number;
     discountType: BillCharges["discountType"];
     discountTiming: BillCharges["discountTiming"];
+    taxIncluded?: boolean;
+    billType?: BillType;
+    peopleCount?: number | null;
+    additionalFees?: AdditionalFee[];
     items: Array<{ name: string; price: number; quantity: number; notes: string | null }>;
   }) {
     return request<{ bill: Bill }>("/api/bills", {
@@ -174,6 +183,10 @@ export const api = {
       discount?: number;
       discountType?: BillCharges["discountType"];
       discountTiming?: BillCharges["discountTiming"];
+      taxIncluded?: boolean;
+      billType?: BillType;
+      peopleCount?: number | null;
+      additionalFees?: AdditionalFee[];
       items?: Array<{
         id?: number;
         name: string;
@@ -234,11 +247,11 @@ export const api = {
       method: "DELETE",
     });
   },
-  scanBill(image: string, onRetry?: (retryNumber: number, totalRetries: number) => void) {
+  scanBill(images: string[], onRetry?: (retryNumber: number, totalRetries: number) => void) {
     return retryScanOn503(() =>
       request<{ scan: ScannedBill }>("/api/bills/scan", {
         method: "POST",
-        body: JSON.stringify({ image }),
+        body: JSON.stringify({ images }),
       }),
       onRetry
     );

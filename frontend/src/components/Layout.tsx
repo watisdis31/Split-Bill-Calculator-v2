@@ -166,7 +166,7 @@ export function Layout({
           ) : null}
         </div>
       </header>
-      {children}
+      <main id="main-content">{children}</main>
     </div>
   );
 }

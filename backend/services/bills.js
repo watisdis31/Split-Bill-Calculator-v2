@@ -1,6 +1,13 @@
 import { query, toInt } from "../lib/db.js";
 import { calculateBillTotals } from "../lib/calculations.js";
 
+function mapFees(value) {
+  const list = typeof value === "string" ? JSON.parse(value) : value;
+  return Array.isArray(list)
+    ? list.map((fee) => ({ id: String(fee.id), name: String(fee.name), amount: toInt(fee.amount) }))
+    : [];
+}
+
 function mapCurrency(row) {
   return {
     id: toInt(row.CurrencyId),
@@ -33,12 +40,17 @@ export function mapBill(row, items = [], { isOwner = false, includeShareToken = 
     taxIncluded: row.billTaxIncluded === true,
   };
   const mappedItems = items.map(mapItem);
-  const totals = calculateBillTotals(mappedItems, charges);
+  const billType = row.billType === "delivery" ? "delivery" : "normal";
+  const additionalFees = billType === "delivery" ? mapFees(row.billAdditionalFees) : [];
+  const totals = calculateBillTotals(mappedItems, charges, additionalFees);
 
   const bill = {
     id: toInt(row.BillId),
     title: row.billTitle,
     restaurantName: row.billRestaurantName || null,
+    billType,
+    additionalFees,
+    peopleCount: billType === "delivery" && row.billPeopleCount != null ? toInt(row.billPeopleCount) : null,
     ownerId: toInt(row.BillUserId),
     isOwner,
     currency: mapCurrency(row),
@@ -78,6 +90,7 @@ export async function getBillRowById(billId, db = { query }) {
     `SELECT
        b."BillId", b."BillUserId", b."billTitle", b."billRestaurantName", b."billTax", b."billService",
        b."billDiscount", b."billDiscountType", b."billDiscountTiming", b."billTaxIncluded",
+       b."billType", b."billAdditionalFees", b."billPeopleCount",
        b."billShareToken", b."BillCurrencyFKId", b."BillCreatedAt", b."BillUpdatedAt",
        c."CurrencyId", c."currencyCode", c."currencyName", c."currencySymbol", c."decimalPlaces"
      FROM "Bills" b
@@ -93,6 +106,7 @@ export async function getBillRowByShareToken(shareToken, db = { query }) {
     `SELECT
        b."BillId", b."BillUserId", b."billTitle", b."billRestaurantName", b."billTax", b."billService",
        b."billDiscount", b."billDiscountType", b."billDiscountTiming", b."billTaxIncluded",
+       b."billType", b."billAdditionalFees", b."billPeopleCount",
        b."billShareToken", b."BillCurrencyFKId", b."BillCreatedAt", b."BillUpdatedAt",
        c."CurrencyId", c."currencyCode", c."currencyName", c."currencySymbol", c."decimalPlaces"
      FROM "Bills" b
@@ -145,6 +159,7 @@ export async function listAccessibleBills(
     month = null,
     year = null,
     sort = "desc",
+    billType = "",
   },
   db = { query }
 ) {
@@ -176,6 +191,10 @@ export async function listAccessibleBills(
   if (restaurant) {
     params.push(restaurant);
     conditions.push(`b."billRestaurantName" = $${params.length}`);
+  }
+  if (billType) {
+    params.push(billType);
+    conditions.push(`b."billType" = $${params.length}`);
   }
   if (month) {
     params.push(month);
@@ -215,7 +234,8 @@ export async function listAccessibleBills(
       `SELECT
          b."BillId", b."BillUserId", b."billTitle", b."billRestaurantName", b."billTax", b."billService",
          b."billDiscount", b."billDiscountType", b."billDiscountTiming", b."billTaxIncluded",
-         b."billShareToken", b."BillCurrencyFKId", b."BillCreatedAt", b."BillUpdatedAt",
+         b."billType", b."billAdditionalFees", b."billPeopleCount",
+       b."billShareToken", b."BillCurrencyFKId", b."BillCreatedAt", b."BillUpdatedAt",
          c."CurrencyId", c."currencyCode", c."currencyName", c."currencySymbol", c."decimalPlaces",
          u."username" AS "ownerUsername",
          COALESCE(SUM(i."itemPrice" * i."itemQuantity"), 0) AS subtotal,
@@ -242,11 +262,14 @@ export async function listAccessibleBills(
       taxIncluded: row.billTaxIncluded === true,
     };
     const subtotal = toInt(row.subtotal);
-    const totals = calculateBillTotals([{ price: subtotal, quantity: 1 }], charges);
+    const billType = row.billType === "delivery" ? "delivery" : "normal";
+    const additionalFees = billType === "delivery" ? mapFees(row.billAdditionalFees) : [];
+    const totals = calculateBillTotals([{ price: subtotal, quantity: 1 }], charges, additionalFees);
     return {
       id: toInt(row.BillId),
       title: row.billTitle,
       restaurantName: row.billRestaurantName || null,
+      billType,
       ownerId: toInt(row.BillUserId),
       ownerUsername: row.ownerUsername || null,
       isOwner: row.isOwner === true,
@@ -281,9 +304,10 @@ export async function insertBill(data, userId, db = { query }) {
   const result = await db.query(
     `INSERT INTO "Bills" (
        "BillUserId", "billTitle", "billRestaurantName", "billTax", "billService", "billDiscount",
-       "billDiscountType", "billDiscountTiming", "billTaxIncluded", "BillCurrencyFKId"
+       "billDiscountType", "billDiscountTiming", "billTaxIncluded", "BillCurrencyFKId",
+       "billType", "billAdditionalFees", "billPeopleCount"
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)
      RETURNING "BillId"`,
     [
       userId,
@@ -296,6 +320,9 @@ export async function insertBill(data, userId, db = { query }) {
       data.discountTiming,
       data.taxIncluded === true,
       data.currencyId,
+      data.billType ?? "normal",
+      JSON.stringify(data.additionalFees ?? []),
+      data.peopleCount ?? null,
     ]
   );
   return toInt(result.rows[0].BillId);
@@ -317,6 +344,8 @@ export async function updateBill(billId, data, db = { query }) {
     taxIncluded: '"billTaxIncluded"',
     currencyId: '"BillCurrencyFKId"',
     shareToken: '"billShareToken"',
+    billType: '"billType"',
+    peopleCount: '"billPeopleCount"',
   };
 
   for (const [key, column] of Object.entries(map)) {
@@ -325,6 +354,12 @@ export async function updateBill(billId, data, db = { query }) {
       values.push(data[key]);
       i += 1;
     }
+  }
+
+  if (data.additionalFees !== undefined) {
+    fields.push(`"billAdditionalFees" = $${i}::jsonb`);
+    values.push(JSON.stringify(data.additionalFees));
+    i += 1;
   }
 
   if (fields.length === 0) return;

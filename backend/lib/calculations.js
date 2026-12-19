@@ -11,6 +11,9 @@
  *
  * Tax and service are fixed amounts, not recalculated from a discounted subtotal.
  * When taxIncluded is true, printed tax is still reported but not added to the total.
+ *
+ * Additional fees (delivery bills) are added after everything above: they are not
+ * discounted or taxed. They are split flat between peopleCount people, not by items.
  */
 
 export function itemTotal(item) {
@@ -43,7 +46,21 @@ export function getDiscountAmount(subtotal, charges) {
   return Math.min(value, base);
 }
 
-export function calculateBillTotals(items, charges) {
+export function additionalFeesTotal(additionalFees) {
+  return (additionalFees || []).reduce((sum, fee) => sum + (Number(fee.amount) || 0), 0);
+}
+
+/** Splits total into n integer shares that add up exactly; the remainder goes one unit at a time to the first shares. */
+export function splitEvenly(total, n) {
+  const count = Math.floor(Number(n) || 0);
+  const amount = Math.max(Math.floor(Number(total) || 0), 0);
+  if (count < 1) return [];
+  const base = Math.floor(amount / count);
+  const remainder = amount - base * count;
+  return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
+}
+
+export function calculateBillTotals(items, charges, additionalFees = []) {
   const subtotal = billSubtotal(items);
   const discountAmount = getDiscountAmount(subtotal, charges);
   const service = Number(charges.service) || 0;
@@ -56,12 +73,15 @@ export function calculateBillTotals(items, charges) {
   } else {
     total = Math.max(subtotal - discountAmount, 0) + service + taxToAdd;
   }
+  const feesTotal = additionalFeesTotal(additionalFees);
+  total += feesTotal;
 
   return {
     subtotal,
     discountAmount,
     service,
     tax,
+    additionalFeesTotal: feesTotal,
     total,
   };
 }
@@ -79,12 +99,21 @@ export function personalSubtotal(items, selections) {
   }, 0);
 }
 
-export function calculatePersonalShare(items, charges, selections) {
+export function calculatePersonalShare(
+  items,
+  charges,
+  selections,
+  additionalFees = [],
+  peopleCount = null
+) {
   const billTotalItems = billSubtotal(items);
   const yours = personalSubtotal(items, selections);
   const discountAmount = getDiscountAmount(billTotalItems, charges);
   const service = Number(charges.service) || 0;
   const tax = Number(charges.tax) || 0;
+  const people = Math.floor(Number(peopleCount) || 0);
+  const feesTotal = additionalFeesTotal(additionalFees);
+  const personalAdditionalFees = people >= 1 ? Math.round(feesTotal / people) : 0;
 
   if (billTotalItems <= 0 || yours <= 0) {
     return {
@@ -93,7 +122,8 @@ export function calculatePersonalShare(items, charges, selections) {
       personalDiscount: 0,
       personalService: 0,
       personalTax: 0,
-      finalAmount: 0,
+      personalAdditionalFees,
+      finalAmount: personalAdditionalFees,
       discountAmount,
     };
   }
@@ -102,7 +132,8 @@ export function calculatePersonalShare(items, charges, selections) {
   const personalService = roundShare(service, yours, billTotalItems);
   const personalTax = roundShare(tax, yours, billTotalItems);
   const taxToAdd = charges.taxIncluded === true ? 0 : personalTax;
-  const finalAmount = yours - personalDiscount + personalService + taxToAdd;
+  const finalAmount =
+    yours - personalDiscount + personalService + taxToAdd + personalAdditionalFees;
 
   return {
     billSubtotal: billTotalItems,
@@ -110,6 +141,7 @@ export function calculatePersonalShare(items, charges, selections) {
     personalDiscount,
     personalService,
     personalTax,
+    personalAdditionalFees,
     finalAmount,
     discountAmount,
   };

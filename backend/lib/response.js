@@ -32,5 +32,10 @@ export function handleError(error) {
     return jsonError("Validation failed", 400);
   }
 
+  // invalid text representation / numeric value out of range
+  if (error && (error.code === "22P02" || error.code === "22003")) {
+    return jsonError("Invalid value in request", 400);
+  }
+
   return jsonError("An unexpected error occurred", 500);
 }

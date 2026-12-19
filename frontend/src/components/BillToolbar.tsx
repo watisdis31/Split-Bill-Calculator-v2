@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "./Layout";
 import { MonthPicker } from "./MonthPicker";
+import type { BillType } from "../types";
 
 export function BillToolbar({
   idPrefix,
@@ -10,6 +11,7 @@ export function BillToolbar({
   month,
   year,
   sort,
+  billType,
   years,
   searchPlaceholder,
   onSearchChange,
@@ -17,6 +19,7 @@ export function BillToolbar({
   onMonthChange,
   onYearChange,
   onSortChange,
+  onBillTypeChange,
   onReset,
 }: {
   idPrefix: string;
@@ -26,6 +29,7 @@ export function BillToolbar({
   month: string;
   year: string;
   sort: "asc" | "desc";
+  billType: BillType | "";
   years: number[];
   searchPlaceholder: string;
   onSearchChange: (value: string) => void;
@@ -33,19 +37,26 @@ export function BillToolbar({
   onMonthChange: (value: string) => void;
   onYearChange: (value: string) => void;
   onSortChange: (value: "asc" | "desc") => void;
+  onBillTypeChange: (value: BillType | "") => void;
   onReset: () => void;
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const yearOptions = years.length > 0 ? years : [new Date().getFullYear()];
   const restaurantOptions =
     restaurant && !restaurants.includes(restaurant) ? [restaurant, ...restaurants] : restaurants;
-  const activeFilterCount = [restaurant, month, year, sort !== "desc" ? "sort" : ""].filter(Boolean).length;
+  const activeFilterCount = [restaurant, month, year, billType, sort !== "desc" ? "sort" : ""].filter(Boolean).length;
   const panelId = `${idPrefix}-filters`;
 
   return (
     <div className="bill-toolbar">
-      <div className="field">
-        <label htmlFor={`${idPrefix}-search`}>Search</label>
+      <search className="bill-search" aria-label="Search bills">
+        <label className="visually-hidden" htmlFor={`${idPrefix}-search`}>Search bills</label>
+        <span className="bill-search-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" strokeWidth="2" />
+            <path d="m15.5 15.5 5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </span>
         <input
           id={`${idPrefix}-search`}
           className="input"
@@ -54,7 +65,7 @@ export function BillToolbar({
           placeholder={searchPlaceholder}
           onChange={(e) => onSearchChange(e.target.value)}
         />
-      </div>
+      </search>
       <button
         type="button"
         className={`bill-filter-toggle${filtersOpen ? " is-open" : ""}${activeFilterCount ? " has-filters" : ""}`}
@@ -114,6 +125,23 @@ export function BillToolbar({
               >
                 <option value="desc">Newest first</option>
                 <option value="asc">Oldest first</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-bill-type`}>Bill type</label>
+              <select
+                id={`${idPrefix}-bill-type`}
+                className="select"
+                value={billType}
+                onChange={(e) =>
+                  onBillTypeChange(
+                    e.target.value === "normal" || e.target.value === "delivery" ? e.target.value : ""
+                  )
+                }
+              >
+                <option value="">All bills</option>
+                <option value="normal">Normal</option>
+                <option value="delivery">Delivery</option>
               </select>
             </div>
             <Button className="btn-secondary" onClick={onReset}>
