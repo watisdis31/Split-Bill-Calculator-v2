@@ -7,8 +7,8 @@ import {
   handleError,
 } from '../../../../lib/response.js';
 import { requireAuth } from '../../../../lib/auth.js';
-import { parseScanImage } from '../../../../lib/validate.js';
-import { isGeminiConfigured, scanBillImage } from '../../../../lib/gemini.js';
+import { parseScanImages } from '../../../../lib/validate.js';
+import { isGeminiConfigured, scanBillImages } from '../../../../lib/gemini.js';
 
 export async function POST(request) {
   try {
@@ -22,12 +22,12 @@ export async function POST(request) {
       return jsonError('Request body must be a JSON object', 400);
     }
 
-    const image = parseScanImage(body.image);
-    if (image.error) return jsonError(image.error, 400);
+    const images = parseScanImages(body);
+    if (images.error) return jsonError(images.error, images.status ?? 400);
 
     let scan;
     try {
-      scan = await scanBillImage(image.value);
+      scan = await scanBillImages(images.value);
     } catch (error) {
       console.error(error);
       if (error && error.message === 'QUOTA') {

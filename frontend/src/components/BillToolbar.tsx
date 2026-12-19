@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "./Layout";
 import { MonthPicker } from "./MonthPicker";
+import type { BillType } from "../types";
 
 export function BillToolbar({
   idPrefix,
@@ -10,6 +11,7 @@ export function BillToolbar({
   month,
   year,
   sort,
+  billType,
   years,
   searchPlaceholder,
   onSearchChange,
@@ -17,6 +19,7 @@ export function BillToolbar({
   onMonthChange,
   onYearChange,
   onSortChange,
+  onBillTypeChange,
   onReset,
 }: {
   idPrefix: string;
@@ -26,6 +29,7 @@ export function BillToolbar({
   month: string;
   year: string;
   sort: "asc" | "desc";
+  billType: BillType | "";
   years: number[];
   searchPlaceholder: string;
   onSearchChange: (value: string) => void;
@@ -33,13 +37,14 @@ export function BillToolbar({
   onMonthChange: (value: string) => void;
   onYearChange: (value: string) => void;
   onSortChange: (value: "asc" | "desc") => void;
+  onBillTypeChange: (value: BillType | "") => void;
   onReset: () => void;
 }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const yearOptions = years.length > 0 ? years : [new Date().getFullYear()];
   const restaurantOptions =
     restaurant && !restaurants.includes(restaurant) ? [restaurant, ...restaurants] : restaurants;
-  const activeFilterCount = [restaurant, month, year, sort !== "desc" ? "sort" : ""].filter(Boolean).length;
+  const activeFilterCount = [restaurant, month, year, billType, sort !== "desc" ? "sort" : ""].filter(Boolean).length;
   const panelId = `${idPrefix}-filters`;
 
   return (
@@ -120,6 +125,23 @@ export function BillToolbar({
               >
                 <option value="desc">Newest first</option>
                 <option value="asc">Oldest first</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`${idPrefix}-bill-type`}>Bill type</label>
+              <select
+                id={`${idPrefix}-bill-type`}
+                className="select"
+                value={billType}
+                onChange={(e) =>
+                  onBillTypeChange(
+                    e.target.value === "normal" || e.target.value === "delivery" ? e.target.value : ""
+                  )
+                }
+              >
+                <option value="">All bills</option>
+                <option value="normal">Normal</option>
+                <option value="delivery">Delivery</option>
               </select>
             </div>
             <Button className="btn-secondary" onClick={onReset}>

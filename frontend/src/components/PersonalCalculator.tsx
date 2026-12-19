@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { BillCharges, BillItem, Currency } from "../types";
+import type { AdditionalFee, BillCharges, BillItem, Currency } from "../types";
 import {
   calculatePercentage,
   calculatePersonalShare,
@@ -14,15 +14,19 @@ export function PersonalCalculator({
   items,
   charges,
   currency,
+  additionalFees = [],
+  peopleCount = null,
 }: {
   items: BillItem[];
   charges: BillCharges;
   currency: Currency;
+  additionalFees?: AdditionalFee[];
+  peopleCount?: number | null;
 }) {
   const [selections, setSelections] = useState<Record<number, number>>({});
   const [result, setResult] = useState<ReturnType<typeof calculatePersonalShare> | null>(null);
 
-  const live = calculatePersonalShare(items, charges, selections);
+  const live = calculatePersonalShare(items, charges, selections, additionalFees, peopleCount);
 
   const serviceLabel = result
     ? formatSummaryChargePercentage(calculatePercentage(charges.service, result.billSubtotal))
@@ -37,7 +41,7 @@ export function PersonalCalculator({
     : null;
 
   function calculate() {
-    setResult(calculatePersonalShare(items, charges, selections));
+    setResult(calculatePersonalShare(items, charges, selections, additionalFees, peopleCount));
   }
 
   return (
@@ -90,6 +94,12 @@ export function PersonalCalculator({
             </span>
             <span>{formatMoney(result.personalTax, currency)}</span>
           </div>
+          {additionalFees.length > 0 && peopleCount ? (
+            <div className="total-line">
+              <span>Additional fees (split by {peopleCount})</span>
+              <span>{formatMoney(result.personalAdditionalFees, currency)}</span>
+            </div>
+          ) : null}
           <div className="you-pay">
             <div className="you-pay-label">You pay</div>
             <div className="you-pay-amount">{formatMoney(result.finalAmount, currency)}</div>

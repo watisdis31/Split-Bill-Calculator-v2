@@ -83,6 +83,39 @@ export function parseDiscountTiming(value) {
   return { value };
 }
 
+const MAX_ADDITIONAL_FEES = 20;
+const MAX_FEE_AMOUNT = 999999999999;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+export function parseAdditionalFees(value) {
+  if (value === undefined || value === null) return { value: [] };
+  if (!Array.isArray(value)) return { error: "Additional fees must be a list" };
+  if (value.length > MAX_ADDITIONAL_FEES) {
+    return { error: `At most ${MAX_ADDITIONAL_FEES} additional fees are allowed` };
+  }
+
+  const fees = [];
+  const ids = new Set();
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { error: "Each additional fee must be an object" };
+    }
+    const nameError = requireString(raw.name, "Fee name", { min: 1, max: 100 });
+    if (nameError) return { error: nameError };
+    if (CONTROL_CHARS.test(raw.name)) return { error: "Fee name contains invalid characters" };
+    const amount = parseInteger(raw.amount, "Fee amount", { min: 1, max: MAX_FEE_AMOUNT });
+    if (amount.error) return { error: amount.error };
+    const id = typeof raw.id === "string" ? raw.id.trim() : "";
+    if (!id || id.length > 50 || CONTROL_CHARS.test(id)) {
+      return { error: "Each additional fee needs a valid id" };
+    }
+    if (ids.has(id)) return { error: "Additional fee ids must be unique" };
+    ids.add(id);
+    fees.push({ id, name: raw.name.trim(), amount: amount.value });
+  }
+  return { value: fees };
+}
+
 export function parseBillPayload(body, { partial = false } = {}) {
   const errors = [];
   const result = {};
@@ -187,6 +220,32 @@ export function parseBillPayload(body, { partial = false } = {}) {
     result.taxIncluded = false;
   }
 
+  const hasDeliveryFields =
+    body.additionalFees !== undefined || body.peopleCount !== undefined;
+  if (!partial || body.billType !== undefined || hasDeliveryFields) {
+    const billType = body.billType === undefined || body.billType === null ? null : body.billType;
+    if (billType === null && partial) {
+      errors.push("Bill type is required when changing additional fees or people count");
+    } else if (billType !== null && billType !== "normal" && billType !== "delivery") {
+      errors.push("Bill type must be normal or delivery");
+    } else if (billType === "delivery") {
+      const people = parseInteger(body.peopleCount, "Number of people", { min: 1, max: 50 });
+      const fees = parseAdditionalFees(body.additionalFees);
+      if (people.error) errors.push(people.error);
+      else if (fees.error) errors.push(fees.error);
+      else {
+        result.billType = "delivery";
+        result.peopleCount = people.value;
+        result.additionalFees = fees.value;
+      }
+    } else {
+      // normal bills never carry fees or a people count
+      result.billType = "normal";
+      result.peopleCount = null;
+      result.additionalFees = [];
+    }
+  }
+
   if (errors.length > 0) {
     return { error: errors[0], errors };
   }
@@ -275,11 +334,15 @@ export function parseBillListQuery(searchParams) {
   const restaurant =
     typeof rawRestaurant === "string" ? rawRestaurant.trim().slice(0, 255) : "";
 
+  const rawBillType = searchParams.get("billType");
+  const billType = rawBillType === "normal" || rawBillType === "delivery" ? rawBillType : "";
+
   return {
     page,
     limit,
     search,
     restaurant,
+    billType,
     month: monthParsed.error || !monthParsed.value ? null : monthParsed.value,
     year: yearParsed.error || !yearParsed.value ? null : yearParsed.value,
     sort: searchParams.get("sort") === "asc" ? "asc" : "desc",
@@ -320,8 +383,37 @@ export function parseScanImage(value) {
     return { error: "A bill image is required" };
   }
   if (bytes.length > MAX_SCAN_BYTES) {
-    return { error: "Image is too large. Please use a smaller photo" };
+    return { error: "Image is too large. Please use a smaller photo", status: 413 };
   }
 
   return { value: { mimeType, data } };
+}
+
+const MAX_SCAN_IMAGES = 5;
+const MAX_SCAN_TOTAL_BYTES = 3 * 1024 * 1024;
+
+export function parseScanImages(body) {
+  const raw = Array.isArray(body.images) ? body.images : [body.image];
+  if (raw.length === 0 || (raw.length === 1 && raw[0] === undefined)) {
+    return { error: "A bill image is required" };
+  }
+  if (raw.length > MAX_SCAN_IMAGES) {
+    return { error: `You can scan at most ${MAX_SCAN_IMAGES} images at once` };
+  }
+
+  const images = [];
+  let totalBytes = 0;
+  for (const value of raw) {
+    const image = parseScanImage(value);
+    if (image.error) return image;
+    totalBytes += Buffer.byteLength(image.value.data, "base64");
+    images.push(image.value);
+  }
+  if (images.length > 1 && totalBytes > MAX_SCAN_TOTAL_BYTES) {
+    return {
+      error: "Images are too large together. Remove some or use smaller screenshots",
+      status: 413,
+    };
+  }
+  return { value: images };
 }

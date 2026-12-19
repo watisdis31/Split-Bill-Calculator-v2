@@ -8,7 +8,7 @@ import { Loading } from "./Loading";
 import { api } from "../services/api";
 import { getErrorMessage, useAuth } from "../hooks/useAuth";
 import { ApiError } from "../types";
-import type { BillListItem } from "../types";
+import type { BillListItem, BillType } from "../types";
 
 const PAGE_SIZE = 5;
 
@@ -40,6 +40,7 @@ export function BillSection({
   const [month, setMonth] = useState("");
   const [year, setYear] = useState("");
   const [sort, setSort] = useState<"asc" | "desc">("desc");
+  const [billType, setBillType] = useState<BillType | "">("");
   const [bills, setBills] = useState<BillListItem[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [years, setYears] = useState<number[]>([]);
@@ -50,7 +51,7 @@ export function BillSection({
   const requestId = useRef(0);
   const { user, loading: authLoading } = useAuth();
 
-  const hasFilters = Boolean(search || restaurant || month || year || sort !== "desc");
+  const hasFilters = Boolean(search || restaurant || month || year || billType || sort !== "desc");
   const noBills = hasLoaded && !loading && !error && bills.length === 0;
   const showEmptyAccount = noBills && !hasFilters;
   const showFilteredEmpty = noBills && hasFilters;
@@ -85,6 +86,7 @@ export function BillSection({
           month: month ? Number(month) : "",
           year: year ? Number(year) : "",
           sort,
+          billType,
         });
         if (cancelled || id !== requestId.current) return;
 
@@ -114,7 +116,7 @@ export function BillSection({
     return () => {
       cancelled = true;
     };
-  }, [page, search, restaurant, month, year, sort, scope, reloadToken, authLoading, user]);
+  }, [page, search, restaurant, month, year, sort, billType, scope, reloadToken, authLoading, user]);
 
   function resetFilters() {
     setSearchInput("");
@@ -123,6 +125,7 @@ export function BillSection({
     setMonth("");
     setYear("");
     setSort("desc");
+    setBillType("");
     setPage(1);
   }
 
@@ -159,6 +162,7 @@ export function BillSection({
             month={month}
             year={year}
             sort={sort}
+            billType={billType}
             years={years}
             searchPlaceholder={searchPlaceholder}
             onSearchChange={setSearchInput}
@@ -176,6 +180,10 @@ export function BillSection({
             }}
             onSortChange={(value) => {
               setSort(value);
+              setPage(1);
+            }}
+            onBillTypeChange={(value) => {
+              setBillType(value);
               setPage(1);
             }}
             onReset={resetFilters}

@@ -4,7 +4,9 @@ import { Layout, Button } from "../components/Layout";
 import { ItemForm } from "../components/ItemForm";
 import { ItemList } from "../components/ItemList";
 import type { DraftItem } from "../components/ItemList";
-import { ChargesForm } from "../components/ChargesForm";
+import { ChargesForm, ChoiceRow } from "../components/ChargesForm";
+import { AdditionalFeesForm, validateDeliveryFields } from "../components/AdditionalFeesForm";
+import { MAX_SCAN_IMAGES, ScanImagePicker } from "../components/ScanImagePicker";
 import { BillSummary } from "../components/BillSummary";
 import { ShareBillPanel } from "../components/ShareBillPanel";
 import { AccountPrompt, AlertMessage, FieldError, useToast } from "../components/Feedback";
@@ -14,7 +16,7 @@ import { getErrorMessage, useAuth } from "../hooks/useAuth";
 import { billSubtotal } from "../utils/calculations";
 import { parseMoneyInput } from "../utils/currency";
 import { fileToScanDataUrl } from "../utils/image";
-import type { BillCharges, Currency, ScannedBill } from "../types";
+import type { AdditionalFee, BillCharges, BillType, Currency, ScannedBill } from "../types";
 import Swal, { type SweetAlertOptions } from "sweetalert2";
 
 const emptyCharges: BillCharges = {
@@ -30,6 +32,21 @@ const GUEST_DRAFT_KEY = "easysplitbill:guest-draft";
 const SAVE_SHARE_MESSAGE = "Create an account or login to save or share your bill.";
 const SCAN_LOGIN_MESSAGE = "Create an account or login to scan a bill.";
 const SCAN_COOLDOWN_MS = 10000;
+// Stay under the ~4.5 MB request body limit once base64 inflates the images by a third.
+const MAX_SCAN_TOTAL_BYTES = 3 * 1024 * 1024;
+
+async function filesToScanImages(files: File[]): Promise<string[]> {
+  let quality = files.length > 1 ? 0.8 : 0.95;
+  for (;;) {
+    const images = await Promise.all(files.map((file) => fileToScanDataUrl(file, quality)));
+    const bytes = images.reduce((sum, image) => sum + image.length * 0.75, 0);
+    if (files.length === 1 || bytes <= MAX_SCAN_TOTAL_BYTES) return images;
+    if (quality <= 0.5) {
+      throw new Error("These images are too large together. Remove some and try again.");
+    }
+    quality -= 0.2;
+  }
+}
 
 const scanAlertDefaults: SweetAlertOptions = {
   position: "top",
@@ -59,6 +76,9 @@ interface GuestDraft {
     notes: string | null;
   }>;
   charges: BillCharges;
+  billType?: BillType;
+  additionalFees?: AdditionalFee[];
+  peopleCount?: number | null;
 }
 
 function newKey() {
@@ -87,6 +107,17 @@ function readGuestDraft(): GuestDraft | null {
     if (data.currencyId !== null && typeof data.currencyId !== "number") return null;
     if (!Array.isArray(data.items) || !isCharges(data.charges)) return null;
     return {
+      billType: data.billType === "delivery" ? "delivery" : "normal",
+      peopleCount: typeof data.peopleCount === "number" ? data.peopleCount : null,
+      additionalFees: Array.isArray(data.additionalFees)
+        ? data.additionalFees.filter(
+            (fee) =>
+              fee &&
+              typeof fee.id === "string" &&
+              typeof fee.name === "string" &&
+              typeof fee.amount === "number"
+          )
+        : [],
       title: data.title,
       restaurantName: data.restaurantName,
       currencyId: data.currencyId,
@@ -146,6 +177,12 @@ export function BillEditorPage() {
   const [currencyId, setCurrencyId] = useState<number | null>(null);
   const [items, setItems] = useState<DraftItem[]>([]);
   const [charges, setCharges] = useState<BillCharges>(emptyCharges);
+  const [billType, setBillType] = useState<BillType>("normal");
+  const [additionalFees, setAdditionalFees] = useState<AdditionalFee[]>([]);
+  const [peopleCount, setPeopleCount] = useState<number | null>(null);
+  const [scanFiles, setScanFiles] = useState<File[]>([]);
+  const [scanWarning, setScanWarning] = useState("");
+  const [deliverySubmitAttempted, setDeliverySubmitAttempted] = useState(false);
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<number | null>(billId ? Number(billId) : null);
   const [loading, setLoading] = useState(true);
@@ -199,6 +236,9 @@ export function BillEditorPage() {
             ...bill.charges,
             taxIncluded: bill.charges.taxIncluded === true,
           });
+          setBillType(bill.billType === "delivery" ? "delivery" : "normal");
+          setAdditionalFees(bill.additionalFees ?? []);
+          setPeopleCount(bill.peopleCount ?? null);
           setShareToken(bill.shareToken || null);
           setSavedId(bill.id);
           setItems(
@@ -218,6 +258,9 @@ export function BillEditorPage() {
             setRestaurantName(draft.restaurantName);
             setCharges(draft.charges);
             setItems(draft.items);
+            setBillType(draft.billType ?? "normal");
+            setAdditionalFees(draft.additionalFees ?? []);
+            setPeopleCount(draft.peopleCount ?? null);
             if (
               draft.currencyId &&
               currencyRes.data.currencies.some((c) => c.id === draft.currencyId)
@@ -268,8 +311,11 @@ export function BillEditorPage() {
         notes: item.notes,
       })),
       charges,
+      billType,
+      additionalFees,
+      peopleCount,
     });
-  }, [title, restaurantName, currencyId, items, charges, isNew, user, loading]);
+  }, [title, restaurantName, currencyId, items, charges, billType, additionalFees, peopleCount, isNew, user, loading]);
 
   function persistGuestDraft() {
     writeGuestDraft({
@@ -284,6 +330,9 @@ export function BillEditorPage() {
         notes: item.notes,
       })),
       charges,
+      billType,
+      additionalFees,
+      peopleCount,
     });
   }
 
@@ -345,6 +394,27 @@ export function BillEditorPage() {
       discountType: discount > 0 ? "FIXED" : "PERCENTAGE",
       taxIncluded: scan.taxIncluded === true,
     });
+
+    const warnings = [...(scan.warnings ?? [])];
+    const scannedFees = scan.additionalCharges ?? [];
+    // Delivery bills switch the type automatically; the toggle stays available as a manual override.
+    const detectedDelivery = scan.detectedBillType === "delivery" || scannedFees.length > 0;
+    if (billType === "delivery" || detectedDelivery) {
+      if (billType !== "delivery") {
+        setBillType("delivery");
+        warnings.push(
+          `Detected a delivery bill${scan.platform ? ` (${scan.platform})` : ""} and switched to Delivery. ` +
+            (peopleCount ? "" : "Enter how many people share the fees.")
+        );
+      }
+      setAdditionalFees(
+        scannedFees.flatMap((charge) => {
+          const amount = parseMoneyInput(String(charge.amount), nextCurrency.decimalPlaces);
+          return amount === null ? [] : [{ id: newKey(), name: charge.name, amount }];
+        })
+      );
+    }
+    setScanWarning(warnings.join(" "));
     setScanError("");
     return true;
   }
@@ -359,10 +429,21 @@ export function BillEditorPage() {
     fileInputRef.current?.click();
   }
 
-  async function handleScanFile(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+  function addScanFiles(event: React.ChangeEvent<HTMLInputElement>) {
+    const picked = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!file) return;
+    if (picked.length === 0) return;
+    const combined = [...scanFiles, ...picked];
+    if (combined.length > MAX_SCAN_IMAGES) {
+      notify("info", `You can scan up to ${MAX_SCAN_IMAGES} images at once.`);
+    }
+    setScanFiles(combined.slice(0, MAX_SCAN_IMAGES));
+    setScanError("");
+  }
+
+  async function runScan() {
+    const files = scanFiles;
+    if (files.length === 0 || scanning) return;
     setScanning(true);
     setScanError("");
     void showScanAlert({
@@ -374,8 +455,8 @@ export function BillEditorPage() {
       didOpen: () => Swal.showLoading(),
     });
     try {
-      const image = await fileToScanDataUrl(file);
-      const res = await api.scanBill(image, (retryNumber, totalRetries) => {
+      const images = await filesToScanImages(files);
+      const res = await api.scanBill(images, (retryNumber, totalRetries) => {
         Swal.update({
           ...scanAlertDefaults,
           title: "Retrying scan...",
@@ -409,6 +490,7 @@ export function BillEditorPage() {
         });
         return;
       }
+      setScanFiles([]);
       await showScanAlert({
         icon: "success",
         title: "Scan complete",
@@ -464,6 +546,21 @@ export function BillEditorPage() {
       firstInvalidInput?.focus({ preventScroll: true });
       return;
     }
+    if (billType === "delivery") {
+      const deliveryError = validateDeliveryFields(additionalFees, peopleCount);
+      if (deliveryError) {
+        setError(deliveryError);
+        setDeliverySubmitAttempted(true);
+        window.requestAnimationFrame(() => {
+          const invalid = document.querySelector<HTMLElement>(
+            '.fee-row [aria-invalid="true"], #people-count[aria-invalid="true"]'
+          );
+          invalid?.scrollIntoView({ behavior: "smooth", block: "center" });
+          invalid?.focus({ preventScroll: true });
+        });
+        return;
+      }
+    }
     if (!user) {
       requireAccount();
       return;
@@ -480,6 +577,9 @@ export function BillEditorPage() {
       discountType: charges.discountType,
       discountTiming: charges.discountTiming,
       taxIncluded: charges.taxIncluded === true,
+      billType,
+      peopleCount: billType === "delivery" ? peopleCount : null,
+      additionalFees: billType === "delivery" ? additionalFees : [],
       items: items.map((item) => ({
         id: item.id,
         name: item.name,
@@ -580,10 +680,20 @@ export function BillEditorPage() {
         ref={fileInputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
+        multiple
         hidden
-        onChange={(event) => void handleScanFile(event)}
+        onChange={addScanFiles}
       />
       <AlertMessage type="error" message={scanError} />
+      <AlertMessage type="warning" message={scanWarning} onDismiss={() => setScanWarning("")} />
+      <ScanImagePicker
+        files={scanFiles}
+        scanning={scanning}
+        onAddMore={() => fileInputRef.current?.click()}
+        onRemove={(index) => setScanFiles((current) => current.filter((_, i) => i !== index))}
+        onScan={() => void runScan()}
+        onCancel={() => setScanFiles([])}
+      />
 
       <section className="card">
         <h2>Bill information</h2>
@@ -639,6 +749,16 @@ export function BillEditorPage() {
               </select>
             </div>
           </div>
+          <ChoiceRow<BillType>
+            label="Bill type"
+            name="bill-type"
+            value={billType}
+            options={[
+              { value: "normal", text: "Normal bill" },
+              { value: "delivery", text: "Delivery bill" },
+            ]}
+            onChange={setBillType}
+          />
         </div>
       </section>
 
@@ -669,9 +789,30 @@ export function BillEditorPage() {
         />
       </section>
 
+      {billType === "delivery" ? (
+        <section className="card">
+          <h2>Additional fees</h2>
+          <AdditionalFeesForm
+            key={currency.id}
+            currency={currency}
+            fees={additionalFees}
+            peopleCount={peopleCount}
+            showErrors={deliverySubmitAttempted}
+            onFeesChange={setAdditionalFees}
+            onPeopleCountChange={setPeopleCount}
+          />
+        </section>
+      ) : null}
+
       <section className="card">
         <h2>Bill summary</h2>
-        <BillSummary items={items} charges={charges} currency={currency} />
+        <BillSummary
+          items={items}
+          charges={charges}
+          currency={currency}
+          additionalFees={billType === "delivery" ? additionalFees : []}
+          peopleCount={billType === "delivery" ? peopleCount : null}
+        />
       </section>
 
       <AlertMessage type="error" message={error} />
